@@ -391,6 +391,34 @@ def available_encoders():
     return ok
 
 
+_ENC_OPTS = {}
+
+
+def encoder_options(enc):
+    """Tên các tuỳ chọn riêng mà bản ffmpeg đang dùng có cho encoder `enc` (đọc `ffmpeg -h encoder=...`, nhớ lại).
+    Các bản ffmpeg khác nhau đặt tên khác nhau (vd. `-spatial-aq` / `-spatial_aq`), nên hỏi trước cho chắc."""
+    if enc not in _ENC_OPTS:
+        opts = set()
+        ffmpeg = find_bin("ffmpeg")
+        if ffmpeg:
+            try:
+                out = run([ffmpeg, "-hide_banner", "-h", f"encoder={enc}"], timeout=20).stdout.decode("utf-8", "replace")
+                opts = set(re.findall(r"^\s+-([\w-]+)\s", out, re.M))
+            except Exception:  # noqa: BLE001
+                pass
+        _ENC_OPTS[enc] = opts
+    return _ENC_OPTS[enc]
+
+
+def _opt(enc, *names):
+    """Tên tuỳ chọn đầu tiên trong `names` mà ffmpeg có; không đọc được danh sách thì dùng tên đầu (tên gốc).
+    Trả về None nếu bản ffmpeg không có tuỳ chọn đó (bỏ qua, không để ffmpeg báo lỗi)."""
+    opts = encoder_options(enc)
+    if not opts:
+        return names[0]
+    return next((n for n in names if n in opts), None)
+
+
 def video_encode_args(codec, quality="balanced", speed="medium", gpu=None):
     q = QUALITY_LEVELS.index(quality)
     s = SPEED_LEVELS.index(speed)
@@ -399,8 +427,16 @@ def video_encode_args(codec, quality="balanced", speed="medium", gpu=None):
         enc = hw[gpu]
         v = _HWQ[codec][q]
         if gpu == "nvenc":
-            args = ["-c:v", enc, "-preset", ("p4", "p6", "p7")[s], "-tune", "hq", "-rc", "vbr",
-                    "-cq", str(v), "-b:v", "0", "-spatial_aq", "1", "-temporal_aq", "1"]
+            # v1.5.1: "-spatial_aq" (gạch dưới) không có trong một số bản ffmpeg -> "Unrecognized option".
+            # Dùng tên gốc "-spatial-aq" / "-temporal-aq" và chỉ thêm khi bản ffmpeg có.
+            args = ["-c:v", enc, "-preset", ("p4", "p6", "p7")[s]]
+            if _opt(enc, "tune"):
+                args += ["-tune", "hq"]
+            args += ["-rc", "vbr", "-cq", str(v), "-b:v", "0"]
+            for names in (("spatial-aq", "spatial_aq"), ("temporal-aq", "temporal_aq")):
+                n = _opt(enc, *names)
+                if n:
+                    args += ["-" + n, "1"]
         elif gpu == "qsv":
             args = ["-c:v", enc, "-preset", ("faster", "medium", "veryslow")[s], "-global_quality", str(v)]
         else:  # amf

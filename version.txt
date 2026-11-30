@@ -1,4 +1,1 @@
-1.5.0
-- Mới: nhập audio vào video — chọn 1 audio + video, chuột phải › MergenCut › Nhập audio vào video
-- Thay hẳn tiếng gốc hoặc trộn chung (thêm nhạc nền), chỉnh âm lượng, lặp audio nếu ngắn hơn video
-- Giữ nguyên hình, không encode lại video nên rất nhanh
+1.5.1
